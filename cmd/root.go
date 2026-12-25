@@ -13,7 +13,6 @@ type cliFlags struct {
 	dir string
 
 	list listFlags
-	who  whoFlags
 
 	asJSON bool
 	help   bool
