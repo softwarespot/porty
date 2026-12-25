@@ -11,7 +11,8 @@ import (
 
 func newInitCmd(opts *cliOptions) *cobra.Command {
 	return &cobra.Command{
-		Use: "init",
+		Use:  "init",
+		Args: cobra.NoArgs,
 		Example: expandExecutable(`Initialize the directory with the ports database
 	$ <EXE> init`),
 		Short: "Initialize the directory with the ports database",

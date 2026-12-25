@@ -11,7 +11,7 @@ func newGetCmd(opts *cliOptions) *cobra.Command {
 		Example: expandExecutable(`Get or assign the next available port number for the app name
 	$ <EXE> get myapp`),
 		Short:             "Get the port number for an app name; otherwise assigns a new port number",
-		Args:              cobra.MinimumNArgs(1),
+		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: createCompleteAppNames(opts),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return execPortsFunc(opts, func(username string, m *ports.Manager) error {

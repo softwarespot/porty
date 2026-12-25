@@ -13,7 +13,8 @@ import (
 
 func newVersionCmd(opts *cliOptions) *cobra.Command {
 	return &cobra.Command{
-		Use: "version",
+		Use:  "version",
+		Args: cobra.NoArgs,
 		Example: expandExecutable(`Get details about the "<EXE>" version
 	$ <EXE> version
 

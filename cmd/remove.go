@@ -13,7 +13,7 @@ func newRemoveCmd(opts *cliOptions) *cobra.Command {
 		Example: expandExecutable(`Remove a port number for the app name
 	$ <EXE> remove myapp`),
 		Short:             "Remove the port number for an app name",
-		Args:              cobra.MinimumNArgs(1),
+		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: createCompleteAppNames(opts),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return execPortsFunc(opts, func(username string, m *ports.Manager) error {

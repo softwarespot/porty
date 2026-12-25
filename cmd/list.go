@@ -17,7 +17,8 @@ type listFlags struct {
 
 func newListCmd(opts *cliOptions) *cobra.Command {
 	cmd := &cobra.Command{
-		Use: "list",
+		Use:  "list",
+		Args: cobra.NoArgs,
 		Example: expandExecutable(`List all port numbers
 	$ <EXE> list
 

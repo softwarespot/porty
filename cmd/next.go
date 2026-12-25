@@ -9,7 +9,8 @@ import (
 
 func newNextCmd(opts *cliOptions) *cobra.Command {
 	return &cobra.Command{
-		Use: "next",
+		Use:  "next",
+		Args: cobra.NoArgs,
 		Example: expandExecutable(`Get the next available port number, without assigning to an app name
 	$ <EXE> next`),
 		Short: "Get the next available port number, without assigning to an app name",
