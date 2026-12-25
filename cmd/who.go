@@ -1,8 +1,6 @@
 package cmd
 
 import (
-	"fmt"
-
 	"github.com/gosuri/uitable"
 	"github.com/mergestat/timediff"
 	"github.com/softwarespot/porty/internal/helpers"
@@ -10,17 +8,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type whoFlags struct {
-	sortBy string
-}
-
 func newWhoCmd(opts *cliOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "who PORT",
 		Example: expandExecutable(`Get who has been assigned to a port number
 	$ <EXE> who 8000`),
 		Short:             "Who gets who has been assigned to a port number",
-		Args:              cobra.MinimumNArgs(1),
+		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: createCompletePorts(opts),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return execPortsFunc(opts, func(_ string, m *ports.Manager) error {
@@ -50,11 +44,5 @@ func newWhoCmd(opts *cliOptions) *cobra.Command {
 		},
 	}
 
-	flags := cmd.PersistentFlags()
-	flags.StringVar(&opts.flags.who.sortBy, "sort-by", ports.SortByUsernameAppName.String(), fmt.Sprintf("Sort the ports by. Must be one of: %s", helpers.ShellQuoteJoin(ports.SortByStrings)))
-
-	cmd.RegisterFlagCompletionFunc("sort-by", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
-		return ports.SortByStrings, cobra.ShellCompDirectiveNoFileComp
-	})
 	return cmd
 }
