@@ -24,7 +24,7 @@ type Ports struct {
 }
 
 type UserPort struct {
-	Username   string    `json:"usernmae"`
+	Username   string    `json:"username"`
 	AppName    string    `json:"appName"`
 	Port       Port      `json:"port"`
 	CreatedAt  time.Time `json:"createdAt"`
