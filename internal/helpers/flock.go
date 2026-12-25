@@ -60,7 +60,7 @@ func (f *Flock) Lock(exclusive bool, timeout time.Duration) error {
 
 func (f *Flock) Unlock() error {
 	if err := f.flock.Unlock(); err != nil {
-		return fmt.Errorf("unable to unlock the path %q: %w", f.path, f.flock.Unlock())
+		return fmt.Errorf("unable to unlock the path %q: %w", f.path, err)
 	}
 	return nil
 }
