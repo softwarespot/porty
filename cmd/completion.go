@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 
 	"github.com/softwarespot/porty/internal/helpers"
 	"github.com/spf13/cobra"
@@ -26,9 +27,9 @@ func newCompletionCmd() *cobra.Command {
 	for s := range byShellFuncs {
 		shells = append(shells, s)
 	}
+	sort.Strings(shells)
 
 	shellList := helpers.ShellQuoteJoin(shells)
-
 	return &cobra.Command{
 		Use:   "completion SHELL",
 		Short: fmt.Sprintf("Generate autocompletions script for the specified shell (%s)", shellList),
@@ -39,6 +40,7 @@ This command generates shell autocompletions for bash e.g.
 
 Can be sourced as such in .bashrc
 	$ source <(<EXE> completion bash)`, shellList),
+		Args:      cobra.ExactArgs(1),
 		ValidArgs: shells,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
