@@ -22,34 +22,39 @@ type Manager struct {
 }
 
 func Init(path string) error {
-	if helpers.FileExists(path) {
-		return fmt.Errorf("ports database %q already exists", path)
+	m := newManager(path)
+	if err := m.lock(); err != nil {
+		return err
 	}
 
-	f, err := os.Create(path)
-	if err != nil {
+	var err error
+	if m.file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = fmt.Errorf("ports database %q already exists", path)
+			if closeErr := m.Close(); closeErr != nil {
+				err = fmt.Errorf("%w: %w", closeErr, err)
+			}
+			return err
+		}
+		if closeErr := m.Close(); closeErr != nil {
+			err = fmt.Errorf("%w: %w", closeErr, err)
+		}
 		return fmt.Errorf("unable open/create the ports database %q: %w", path, err)
 	}
-	defer f.Close()
 
-	ports := New()
-	return writeAsJSON(path, f, ports)
+	if err := m.write(); err != nil {
+		if closeErr := m.Close(); closeErr != nil {
+			err = fmt.Errorf("%w: %w", closeErr, err)
+		}
+		return err
+	}
+	return m.Close()
 }
 
 func Load(path string) (*Manager, error) {
-	m := &Manager{
-		ports: nil,
-
-		path:     path,
-		file:     nil,
-		fileLock: helpers.NewFlock(path + ".lock"),
-	}
-
-	if err := m.fileLock.Lock(true, 1*time.Second); err != nil {
-		if errors.Is(err, helpers.ErrFlockTimeout) {
-			return nil, fmt.Errorf("ports database %q is currently in use. Retry again", m.path)
-		}
-		return nil, fmt.Errorf("unable to lock the ports database %q: %w", m.path, err)
+	m := newManager(path)
+	if err := m.lock(); err != nil {
+		return nil, err
 	}
 
 	var err error
@@ -67,6 +72,26 @@ func Load(path string) (*Manager, error) {
 		return nil, fmt.Errorf("unable to read the ports database %q: %w", m.path, err)
 	}
 	return m, nil
+}
+
+func newManager(path string) *Manager {
+	return &Manager{
+		ports: New(),
+
+		path:     path,
+		file:     nil,
+		fileLock: helpers.NewFlock(path + ".lock"),
+	}
+}
+
+func (m *Manager) lock() error {
+	if err := m.fileLock.Lock(true, 1*time.Second); err != nil {
+		if errors.Is(err, helpers.ErrFlockTimeout) {
+			return fmt.Errorf("ports database %q is currently in use. Retry again", m.path)
+		}
+		return fmt.Errorf("unable to lock the ports database %q: %w", m.path, err)
+	}
+	return nil
 }
 
 func (m *Manager) Close() error {
