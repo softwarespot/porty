@@ -42,29 +42,29 @@ func Load(path string) (*Manager, error) {
 
 		path:     path,
 		file:     nil,
-		fileLock: helpers.NewFlock(path),
-	}
-
-	var err error
-	if m.file, err = os.OpenFile(m.path, os.O_RDWR, 0o666); err != nil {
-		return nil, fmt.Errorf("unable to open/read the ports database %q: %w", m.path, err)
-	}
-
-	if err := json.NewDecoder(m.file).Decode(&m.ports); err != nil {
-		if err := m.file.Close(); err != nil {
-			return nil, fmt.Errorf("unable to close the ports database %q: %w", m.path, err)
-		}
-		return nil, fmt.Errorf("unable to read the ports database %q: %w", m.path, err)
+		fileLock: helpers.NewFlock(path + ".lock"),
 	}
 
 	if err := m.fileLock.Lock(true, 1*time.Second); err != nil {
-		if err := m.file.Close(); err != nil {
-			return nil, fmt.Errorf("unable to close the ports database %q: %w", m.path, err)
-		}
 		if errors.Is(err, helpers.ErrFlockTimeout) {
 			return nil, fmt.Errorf("ports database %q is currently in use. Retry again", m.path)
 		}
 		return nil, fmt.Errorf("unable to lock the ports database %q: %w", m.path, err)
+	}
+
+	var err error
+	if m.file, err = os.OpenFile(m.path, os.O_RDWR, 0o666); err != nil {
+		if closeErr := m.Close(); closeErr != nil {
+			err = fmt.Errorf("%w: %w", closeErr, err)
+		}
+		return nil, fmt.Errorf("unable to open/read the ports database %q: %w", m.path, err)
+	}
+
+	if err := json.NewDecoder(m.file).Decode(&m.ports); err != nil {
+		if closeErr := m.Close(); closeErr != nil {
+			err = fmt.Errorf("%w: %w", closeErr, err)
+		}
+		return nil, fmt.Errorf("unable to read the ports database %q: %w", m.path, err)
 	}
 	return m, nil
 }
@@ -73,13 +73,18 @@ func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.fileLock.Unlock(); err != nil {
-		return fmt.Errorf("unable to unlock the ports database %q: %w", m.path, err)
+	var errs []error
+	if m.file != nil {
+		if err := m.file.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("unable to close the ports database %q: %w", m.path, err))
+		}
 	}
-	if err := m.file.Close(); err != nil {
-		return fmt.Errorf("unable to close the ports database %q: %w", m.path, err)
+	if m.fileLock != nil {
+		if err := m.fileLock.Unlock(); err != nil {
+			errs = append(errs, fmt.Errorf("unable to unlock the ports database %q: %w", m.path, err))
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (m *Manager) All(sortBy SortBy) []UserPort {
