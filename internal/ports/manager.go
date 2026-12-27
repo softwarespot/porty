@@ -176,15 +176,15 @@ func (m *Manager) Get(username, appName string) (UserPort, error) {
 }
 
 func (m *Manager) GetByPort(port Port) (UserPort, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	return m.ports.GetByPort(port)
 }
 
 func (m *Manager) Next() (Port, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	return m.ports.Next()
 }
@@ -196,8 +196,8 @@ type Info struct {
 }
 
 func (m *Manager) Info() Info {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	return Info{
 		Path:    m.path,
@@ -207,15 +207,15 @@ func (m *Manager) Info() Info {
 }
 
 func (m *Manager) ToPort(s string) (Port, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	return m.ports.ToPort(s)
 }
 
 func (m *Manager) ToSortBy(s string) (SortBy, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	return m.ports.ToSortBy(s)
 }
