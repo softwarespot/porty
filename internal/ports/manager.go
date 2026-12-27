@@ -128,6 +128,7 @@ func (m *Manager) Register(username, appName string) (UserPort, error) {
 	if m.closed {
 		return UserPort{}, fmt.Errorf("ports database %q is closed", m.path)
 	}
+
 	up, err := m.ports.Register(username, appName)
 	if err != nil {
 		return UserPort{}, err
@@ -146,6 +147,7 @@ func (m *Manager) Unregister(username, appName string) (UserPort, error) {
 	if m.closed {
 		return UserPort{}, fmt.Errorf("ports database %q is closed", m.path)
 	}
+
 	up, err := m.ports.Unregister(username, appName)
 	if err != nil {
 		return UserPort{}, err
@@ -164,6 +166,7 @@ func (m *Manager) Get(username, appName string) (UserPort, error) {
 	if m.closed {
 		return UserPort{}, fmt.Errorf("ports database %q is closed", m.path)
 	}
+
 	up, err := m.ports.Get(username, appName)
 	if err != nil {
 		return UserPort{}, err
