@@ -68,7 +68,7 @@ func newManager(path string, mode mode) (*Manager, error) {
 		}
 		if err := json.NewDecoder(f).Decode(&m.ports); err != nil {
 			if closeErr := f.Close(); closeErr != nil {
-				err = fmt.Errorf("%w\nunable to close the ports database %q: %w", err, m.path, closeErr)
+				err = fmt.Errorf("%w: unable to close the ports database %q: %w", err, m.path, closeErr)
 			}
 			return nil, fmt.Errorf("unable to read the ports database %q: %w", m.path, m.closeWithError(err))
 		}
@@ -91,7 +91,7 @@ func ensureFileDoesNotExist(path string) error {
 
 func (m *Manager) closeWithError(err error) error {
 	if closeErr := m.Close(); closeErr != nil {
-		return fmt.Errorf("%w: %w", closeErr, err)
+		return fmt.Errorf("%w: %w", err, closeErr)
 	}
 	return err
 }
@@ -253,7 +253,7 @@ func atomicWriteAsJSON(path string, v any) error {
 
 func cleanupTempFileWithError(f *os.File, err error) error {
 	if closeErr := f.Close(); closeErr != nil {
-		err = fmt.Errorf("%w\n%w", err, closeErr)
+		err = fmt.Errorf("%w: %w", err, closeErr)
 	}
 	return removeTempFileWithError(f.Name(), fmt.Errorf("unable to write temporary ports database %q: %w", f.Name(), err))
 }
