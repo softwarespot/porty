@@ -68,7 +68,7 @@ func newManager(path string, mode mode) (*Manager, error) {
 		}
 		if err := json.NewDecoder(f).Decode(&m.ports); err != nil {
 			if closeErr := f.Close(); closeErr != nil {
-				err = errors.Join(err, fmt.Errorf("unable to close the ports database %q: %w", m.path, closeErr))
+				err = fmt.Errorf("%w\nunable to close the ports database %q: %w", err, m.path, closeErr)
 			}
 			return nil, fmt.Errorf("unable to read the ports database %q: %w", m.path, m.closeWithError(err))
 		}
@@ -220,12 +220,7 @@ func (m *Manager) ToSortBy(s string) (SortBy, error) {
 	return m.ports.ToSortBy(s)
 }
 
-func atomicWriteAsJSON(path string, v any) (err error) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return fmt.Errorf("unable to encode the ports database %q: %w", path, err)
-	}
-
+func atomicWriteAsJSON(path string, v any) error {
 	info, err := os.Stat(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("unable to stat the ports database %q: %w", path, err)
@@ -235,29 +230,37 @@ func atomicWriteAsJSON(path string, v any) (err error) {
 	if err != nil {
 		return fmt.Errorf("unable to create a temporary ports database for %q: %w", path, err)
 	}
-	defer func() {
-		if err != nil {
-			if removeErr := os.Remove(f.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-				err = errors.Join(err, fmt.Errorf("unable to remove temporary ports database %q: %w", f.Name(), removeErr))
-			}
-		}
-	}()
 
-	_, err = f.Write(append(data, '\n'))
-	if err == nil && info != nil {
-		if chmodErr := f.Chmod(info.Mode().Perm()); chmodErr != nil {
-			err = fmt.Errorf("unable to set permissions on temporary ports database %q: %w", f.Name(), chmodErr)
+	if err := json.NewEncoder(f).Encode(v); err != nil {
+		return cleanupTempFileWithError(f, err)
+	}
+	if info != nil {
+		if err := f.Chmod(info.Mode().Perm()); err != nil {
+			return cleanupTempFileWithError(f, fmt.Errorf("unable to set permissions on temporary ports database %q: %w", f.Name(), err))
 		}
 	}
-	if err == nil {
-		err = f.Sync()
+	if err := f.Sync(); err != nil {
+		return cleanupTempFileWithError(f, err)
 	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		return fmt.Errorf("unable to write temporary ports database %q: %w", f.Name(), err)
+	if err := f.Close(); err != nil {
+		return removeTempFileWithError(f.Name(), fmt.Errorf("unable to write temporary ports database %q: %w", f.Name(), err))
 	}
-	if err = os.Rename(f.Name(), path); err != nil {
-		return fmt.Errorf("unable to replace the ports database %q: %w", path, err)
+	if err := os.Rename(f.Name(), path); err != nil {
+		return removeTempFileWithError(f.Name(), fmt.Errorf("unable to replace the ports database %q: %w", path, err))
 	}
 	return nil
+}
+
+func cleanupTempFileWithError(f *os.File, err error) error {
+	if closeErr := f.Close(); closeErr != nil {
+		err = fmt.Errorf("%w\n%w", err, closeErr)
+	}
+	return removeTempFileWithError(f.Name(), fmt.Errorf("unable to write temporary ports database %q: %w", f.Name(), err))
+}
+
+func removeTempFileWithError(path string, err error) error {
+	if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		return fmt.Errorf("%w: unable to remove temporary ports database %q: %w", err, path, removeErr)
+	}
+	return err
 }
