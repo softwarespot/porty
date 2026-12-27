@@ -15,8 +15,6 @@ const (
 	DefaultMaxPort Port = 9000
 )
 
-var defaultUserPort = UserPort{}
-
 type Ports struct {
 	MinPort   Port       `json:"minPort"`
 	MaxPort   Port       `json:"maxPort"`
@@ -70,16 +68,16 @@ func (p *Ports) AllByUsername(username string, sortBy SortBy) ([]UserPort, error
 
 func (p *Ports) Register(username, appName string) (UserPort, error) {
 	if err := validateUsernameAppName(username, appName); err != nil {
-		return defaultUserPort, err
+		return UserPort{}, err
 	}
 
 	if idx := p.getIndex(username, appName); idx >= 0 {
-		return defaultUserPort, fmt.Errorf("port exists for the username %q and app name %q", username, appName)
+		return UserPort{}, fmt.Errorf("port exists for the username %q and app name %q", username, appName)
 	}
 
 	port, err := p.Next()
 	if err != nil {
-		return defaultUserPort, fmt.Errorf("unable to get the next port: %w", err)
+		return UserPort{}, fmt.Errorf("unable to get the next port: %w", err)
 	}
 
 	now := time.Now()
@@ -99,12 +97,12 @@ func (p *Ports) Register(username, appName string) (UserPort, error) {
 
 func (p *Ports) Unregister(username, appName string) (UserPort, error) {
 	if err := validateUsernameAppName(username, appName); err != nil {
-		return defaultUserPort, err
+		return UserPort{}, err
 	}
 
 	idx := p.getIndex(username, appName)
 	if idx == -1 {
-		return defaultUserPort, fmt.Errorf("no port exists for the username %q and app name %q", username, appName)
+		return UserPort{}, fmt.Errorf("no port exists for the username %q and app name %q", username, appName)
 	}
 
 	up := p.UserPorts[idx]
@@ -115,12 +113,12 @@ func (p *Ports) Unregister(username, appName string) (UserPort, error) {
 
 func (p *Ports) Get(username, appName string) (UserPort, error) {
 	if err := validateUsernameAppName(username, appName); err != nil {
-		return defaultUserPort, err
+		return UserPort{}, err
 	}
 
 	idx := p.getIndex(username, appName)
 	if idx == -1 {
-		return defaultUserPort, fmt.Errorf("no port exists for the username %q and app name %q", username, appName)
+		return UserPort{}, fmt.Errorf("no port exists for the username %q and app name %q", username, appName)
 	}
 
 	up := p.UserPorts[idx]
@@ -136,7 +134,7 @@ func (p *Ports) GetByPort(port Port) (UserPort, error) {
 			return up, nil
 		}
 	}
-	return defaultUserPort, fmt.Errorf("no port exists of %d", port)
+	return UserPort{}, fmt.Errorf("no port exists of %d", port)
 }
 
 func (p *Ports) Next() (Port, error) {

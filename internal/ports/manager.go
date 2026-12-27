@@ -4,112 +4,107 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/softwarespot/porty/internal/helpers"
 )
 
-type Manager struct {
-	ports *Ports
+type mode string
 
+const (
+	modeInit mode = "init"
+	modeLoad mode = "load"
+)
+
+type Manager struct {
+	ports    *Ports
 	path     string
-	file     *os.File
 	fileLock *helpers.Flock
 	mu       sync.RWMutex
+	closed   bool
 }
 
 func Init(path string) error {
-	m := newManager(path)
-	if err := m.lock(); err != nil {
-		return err
-	}
-
-	var err error
-	if m.file, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			err = fmt.Errorf("ports database %q already exists", path)
-			if closeErr := m.Close(); closeErr != nil {
-				err = fmt.Errorf("%w: %w", closeErr, err)
-			}
-			return err
-		}
-		if closeErr := m.Close(); closeErr != nil {
-			err = fmt.Errorf("%w: %w", closeErr, err)
-		}
-		return fmt.Errorf("unable open/create the ports database %q: %w", path, err)
-	}
-
-	if err := m.write(); err != nil {
-		if closeErr := m.Close(); closeErr != nil {
-			err = fmt.Errorf("%w: %w", closeErr, err)
-		}
+	m, err := newManager(path, modeInit)
+	if err != nil {
 		return err
 	}
 	return m.Close()
 }
 
 func Load(path string) (*Manager, error) {
-	m := newManager(path)
-	if err := m.lock(); err != nil {
-		return nil, err
+	return newManager(path, modeLoad)
+}
+
+func newManager(path string, mode mode) (*Manager, error) {
+	m := &Manager{
+		ports:    New(),
+		path:     path,
+		fileLock: helpers.NewFlock(path + ".lock"),
 	}
 
-	var err error
-	if m.file, err = os.OpenFile(m.path, os.O_RDWR, 0o666); err != nil {
-		if closeErr := m.Close(); closeErr != nil {
-			err = fmt.Errorf("%w: %w", closeErr, err)
+	if err := m.fileLock.Lock(true, 1*time.Second); err != nil {
+		if errors.Is(err, helpers.ErrFlockTimeout) {
+			return nil, fmt.Errorf("ports database %q is currently in use. Retry again", m.path)
 		}
-		return nil, fmt.Errorf("unable to open/read the ports database %q: %w", m.path, err)
+		return nil, fmt.Errorf("unable to lock the ports database %q: %w", m.path, err)
 	}
 
-	if err := json.NewDecoder(m.file).Decode(&m.ports); err != nil {
-		if closeErr := m.Close(); closeErr != nil {
-			err = fmt.Errorf("%w: %w", closeErr, err)
+	switch mode {
+	case modeInit:
+		if err := ensureFileDoesNotExist(m.path); err != nil {
+			return nil, m.closeWithError(err)
 		}
-		return nil, fmt.Errorf("unable to read the ports database %q: %w", m.path, err)
+		if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+			return nil, fmt.Errorf("unable to write to the ports database %q: %w", m.path, m.closeWithError(err))
+		}
+	case modeLoad:
+		f, err := os.OpenFile(m.path, os.O_RDWR, 0o666)
+		if err != nil {
+			return nil, fmt.Errorf("unable open/read the ports database %q: %w", m.path, m.closeWithError(err))
+		}
+		if err := json.NewDecoder(f).Decode(&m.ports); err != nil {
+			if closeErr := f.Close(); closeErr != nil {
+				err = errors.Join(err, fmt.Errorf("unable to close the ports database %q: %w", m.path, closeErr))
+			}
+			return nil, fmt.Errorf("unable to read the ports database %q: %w", m.path, m.closeWithError(err))
+		}
+		if err := f.Close(); err != nil {
+			return nil, fmt.Errorf("unable to close the ports database %q: %w", m.path, m.closeWithError(err))
+		}
 	}
 	return m, nil
 }
 
-func newManager(path string) *Manager {
-	return &Manager{
-		ports: New(),
-
-		path:     path,
-		file:     nil,
-		fileLock: helpers.NewFlock(path + ".lock"),
+func ensureFileDoesNotExist(path string) error {
+	if _, err := os.Lstat(path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("unable to check the ports database %q: %w", path, err)
+		}
+		return nil
 	}
+	return fmt.Errorf("ports database %q already exists: %w", path, os.ErrExist)
 }
 
-func (m *Manager) lock() error {
-	if err := m.fileLock.Lock(true, 1*time.Second); err != nil {
-		if errors.Is(err, helpers.ErrFlockTimeout) {
-			return fmt.Errorf("ports database %q is currently in use. Retry again", m.path)
-		}
-		return fmt.Errorf("unable to lock the ports database %q: %w", m.path, err)
+func (m *Manager) closeWithError(err error) error {
+	if closeErr := m.Close(); closeErr != nil {
+		return fmt.Errorf("%w: %w", closeErr, err)
 	}
-	return nil
+	return err
 }
 
 func (m *Manager) Close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var errs []error
-	if m.file != nil {
-		if err := m.file.Close(); err != nil {
-			errs = append(errs, fmt.Errorf("unable to close the ports database %q: %w", m.path, err))
-		}
+	m.closed = true
+	if err := m.fileLock.Unlock(); err != nil {
+		return fmt.Errorf("unable to unlock the ports database %q: %w", m.path, err)
 	}
-	if m.fileLock != nil {
-		if err := m.fileLock.Unlock(); err != nil {
-			errs = append(errs, fmt.Errorf("unable to unlock the ports database %q: %w", m.path, err))
-		}
-	}
-	return errors.Join(errs...)
+	return nil
 }
 
 func (m *Manager) All(sortBy SortBy) []UserPort {
@@ -130,13 +125,16 @@ func (m *Manager) Register(username, appName string) (UserPort, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.closed {
+		return UserPort{}, fmt.Errorf("ports database %q is closed", m.path)
+	}
 	up, err := m.ports.Register(username, appName)
 	if err != nil {
-		return defaultUserPort, err
+		return UserPort{}, err
 	}
 
-	if err := m.write(); err != nil {
-		return defaultUserPort, err
+	if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+		return UserPort{}, err
 	}
 	return up, nil
 }
@@ -145,13 +143,16 @@ func (m *Manager) Unregister(username, appName string) (UserPort, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.closed {
+		return UserPort{}, fmt.Errorf("ports database %q is closed", m.path)
+	}
 	up, err := m.ports.Unregister(username, appName)
 	if err != nil {
-		return defaultUserPort, err
+		return UserPort{}, err
 	}
 
-	if err := m.write(); err != nil {
-		return defaultUserPort, err
+	if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+		return UserPort{}, err
 	}
 	return up, nil
 }
@@ -160,13 +161,16 @@ func (m *Manager) Get(username, appName string) (UserPort, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.closed {
+		return UserPort{}, fmt.Errorf("ports database %q is closed", m.path)
+	}
 	up, err := m.ports.Get(username, appName)
 	if err != nil {
-		return defaultUserPort, err
+		return UserPort{}, err
 	}
 
-	if err := m.write(); err != nil {
-		return defaultUserPort, err
+	if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+		return UserPort{}, err
 	}
 	return up, nil
 }
@@ -216,16 +220,44 @@ func (m *Manager) ToSortBy(s string) (SortBy, error) {
 	return m.ports.ToSortBy(s)
 }
 
-func (m *Manager) write() error {
-	return writeAsJSON(m.path, m.file, m.ports)
-}
-
-func writeAsJSON(path string, f *os.File, v any) error {
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("unable to seek to the start of the ports database %q: %w", path, err)
+func atomicWriteAsJSON(path string, v any) (err error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("unable to encode the ports database %q: %w", path, err)
 	}
-	if err := json.NewEncoder(f).Encode(v); err != nil {
-		return fmt.Errorf("unable to write to the ports database %q: %w", path, err)
+
+	info, err := os.Stat(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("unable to stat the ports database %q: %w", path, err)
+	}
+
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("unable to create a temporary ports database for %q: %w", path, err)
+	}
+	defer func() {
+		if err != nil {
+			if removeErr := os.Remove(f.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, fmt.Errorf("unable to remove temporary ports database %q: %w", f.Name(), removeErr))
+			}
+		}
+	}()
+
+	_, err = f.Write(append(data, '\n'))
+	if err == nil && info != nil {
+		if chmodErr := f.Chmod(info.Mode().Perm()); chmodErr != nil {
+			err = fmt.Errorf("unable to set permissions on temporary ports database %q: %w", f.Name(), chmodErr)
+		}
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	err = errors.Join(err, f.Close())
+	if err != nil {
+		return fmt.Errorf("unable to write temporary ports database %q: %w", f.Name(), err)
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		return fmt.Errorf("unable to replace the ports database %q: %w", path, err)
 	}
 	return nil
 }
