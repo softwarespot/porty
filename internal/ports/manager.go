@@ -59,7 +59,7 @@ func newManager(path string, mode mode) (*Manager, error) {
 		if err := ensureFileDoesNotExist(m.path); err != nil {
 			return nil, m.closeWithError(err)
 		}
-		if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+		if err := atomicWriteJSON(m.path, m.ports); err != nil {
 			return nil, fmt.Errorf("unable to write to the ports database %q: %w", m.path, m.closeWithError(err))
 		}
 	case modeLoad:
@@ -150,7 +150,7 @@ func (m *Manager) Register(username, appName string) (UserPort, error) {
 		return UserPort{}, err
 	}
 
-	if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+	if err := atomicWriteJSON(m.path, m.ports); err != nil {
 		m.ports.UserPorts = prevUserPorts
 		return UserPort{}, err
 	}
@@ -172,7 +172,7 @@ func (m *Manager) Unregister(username, appName string) (UserPort, error) {
 		return UserPort{}, err
 	}
 
-	if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+	if err := atomicWriteJSON(m.path, m.ports); err != nil {
 		m.ports.UserPorts = prevUserPorts
 		return UserPort{}, err
 	}
@@ -194,7 +194,7 @@ func (m *Manager) Get(username, appName string) (UserPort, error) {
 		return UserPort{}, err
 	}
 
-	if err := atomicWriteAsJSON(m.path, m.ports); err != nil {
+	if err := atomicWriteJSON(m.path, m.ports); err != nil {
 		m.ports.UserPorts = prevUserPorts
 		return UserPort{}, err
 	}
@@ -266,7 +266,7 @@ func (m *Manager) ToSortBy(s string) (SortBy, error) {
 	return m.ports.ToSortBy(s)
 }
 
-func atomicWriteAsJSON(path string, v any) error {
+func atomicWriteJSON(path string, v any) error {
 	info, err := os.Stat(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("unable to stat the ports database %q: %w", path, err)
